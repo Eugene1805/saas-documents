@@ -1,0 +1,520 @@
+{
+  "info": {
+    "name": "Vital - saas-documents (Incremento 1)",
+    "description": "Pruebas automatizadas CU-04 (carga PDF multipart, metadatos, descarga binaria controlada), CU-10 (aislamiento por rol/vínculo), CU-16 KPI DOCUMENT_CONSUMPTION y contrato RS256 IDENTITY-SEC-01.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://127.0.0.1:8085" },
+    { "key": "seedStudyId", "value": "80000000-0000-0000-0000-000000000101" },
+    { "key": "createdDocId", "value": "" }
+  ],
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "for (const name of ['adminNorteToken', 'auxNorteToken', 'mendozaToken', 'salazarToken', 'superAdminToken', 'adminValleToken', 'mendozaValleToken']) {",
+          "  const token = pm.environment.get(name) || pm.variables.get(name);",
+          "  if (!token || token.startsWith('CHANGE_ME_') || token.split('.').length !== 3) {",
+          "    throw new Error('Falta token RS256 valido en ' + name + '. Ejecuta: node tests/postman/mint-rs256-tokens.mjs --private-key <ruta-private.pem> --out tests/postman/.tmp-documents-env.json');",
+          "  }",
+          "}"
+        ]
+      }
+    }
+  ],
+  "item": [
+    {
+      "name": "01. Health check y PostgreSQL",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Health retorna 200 Healthy con DB conectada en GMT-6', () => {",
+              "  pm.response.to.have.status(200);",
+              "  const body = pm.response.json();",
+              "  pm.expect(body.status).to.eql('Healthy');",
+              "  pm.expect(body.service).to.eql('saas-documents');",
+              "  pm.expect(body.database).to.eql('Connected');",
+              "  pm.expect(body.timestampGmt6).to.include('-06:00');",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": { "method": "GET", "url": "{{baseUrl}}/health" }
+    },
+    {
+      "name": "01b. Liveness probe (/health/live)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Liveness retorna 200 Healthy sin depender de DB', () => {",
+              "  pm.response.to.have.status(200);",
+              "  const body = pm.response.json();",
+              "  pm.expect(body.status).to.eql('Healthy');",
+              "  pm.expect(body.service).to.eql('saas-documents');",
+              "  pm.expect(body.probe).to.eql('live');",
+              "  pm.expect(body.scope).to.eql('process-only');",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": { "method": "GET", "url": "{{baseUrl}}/health/live" }
+    },
+    {
+      "name": "01c. Readiness probe (/health/ready)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Readiness retorna 200 Healthy con PostgreSQL Connected', () => {",
+              "  pm.response.to.have.status(200);",
+              "  const body = pm.response.json();",
+              "  pm.expect(body.status).to.eql('Healthy');",
+              "  pm.expect(body.service).to.eql('saas-documents');",
+              "  pm.expect(body.probe).to.eql('ready');",
+              "  pm.expect(body.database).to.eql('Connected');",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": { "method": "GET", "url": "{{baseUrl}}/health/ready" }
+    },
+    {
+      "name": "02. Documento OpenAPI v1 documenta Documents completo",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('OpenAPI v1 documenta rutas documentales y KPI global', () => {",
+              "  pm.response.to.have.status(200);",
+              "  const spec = pm.response.json();",
+              "  pm.expect(spec.paths).to.have.property('/v1/documents');",
+              "  pm.expect(spec.paths).to.have.property('/v1/documents/{documentId}');",
+              "  pm.expect(spec.paths).to.have.property('/v1/documents/{documentId}/content');",
+              "  pm.expect(spec.paths).to.have.property('/v1/metrics/platform/consumption');",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": { "method": "GET", "url": "{{baseUrl}}/openapi/v1.json" }
+    },
+    {
+      "name": "03. Sin token JWT rechazado (401)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Endpoint protegido sin token responde 401', () => {",
+              "  pm.response.to.have.status(401);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": { "method": "GET", "url": "{{baseUrl}}/v1/documents" }
+    },
+    {
+      "name": "04. CU-10: AdminClinica bloqueado en estudios clínicos (403 FORBIDDEN_STUDY_ROLE)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('AdminClinica recibe 403 FORBIDDEN_STUDY_ROLE', () => {",
+              "  pm.response.to.have.status(403);",
+              "  pm.expect(pm.response.json().code).to.eql('FORBIDDEN_STUDY_ROLE');",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Authorization", "value": "Bearer {{adminNorteToken}}" }],
+        "url": "{{baseUrl}}/v1/documents"
+      }
+    },
+    {
+      "name": "05. CU-10: SuperAdmin bloqueado en estudios clínicos (403 FORBIDDEN_STUDY_ROLE)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('SuperAdmin recibe 403 FORBIDDEN_STUDY_ROLE', () => {",
+              "  pm.response.to.have.status(403);",
+              "  pm.expect(pm.response.json().code).to.eql('FORBIDDEN_STUDY_ROLE');",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Authorization", "value": "Bearer {{superAdminToken}}" }],
+        "url": "{{baseUrl}}/v1/documents"
+      }
+    },
+    {
+      "name": "06. CU-15: Clínica Valle suspendida bloqueada (403 TENANT_SUSPENDED)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Clínica suspendida devuelve 403 TENANT_SUSPENDED', () => {",
+              "  pm.response.to.have.status(403);",
+              "  pm.expect(pm.response.json().code).to.eql('TENANT_SUSPENDED');",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Authorization", "value": "Bearer {{mendozaValleToken}}" }],
+        "url": "{{baseUrl}}/v1/documents"
+      }
+    },
+    {
+      "name": "07. CU-04: Dra. Mendoza lista estudios de PAT-0101 incluyendo semilla ECG (200)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Dra. Mendoza lista estudio semilla ecg-pat-0101.pdf', () => {",
+              "  pm.response.to.have.status(200);",
+              "  const body = pm.response.json();",
+              "  pm.expect(body.total).to.be.above(0);",
+              "  pm.expect(body.items.some(d => d.id === pm.collectionVariables.get('seedStudyId'))).to.be.true;",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Authorization", "value": "Bearer {{mendozaToken}}" }],
+        "url": "{{baseUrl}}/v1/documents?recordId=35000000-0000-0000-0000-000000000101"
+      }
+    },
+    {
+      "name": "08. CU-04: Dr. Salazar sin vínculo en PAT-0103 bloqueado al cargar estudio (403 NO_CLINICAL_LINK)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Especialista sin vínculo en PAT-0103 recibe 403 NO_CLINICAL_LINK', () => {",
+              "  pm.response.to.have.status(403);",
+              "  pm.expect(pm.response.json().code).to.eql('NO_CLINICAL_LINK');",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Authorization", "value": "Bearer {{salazarToken}}" }],
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            { "key": "patientId", "value": "30000000-0000-0000-0000-000000000103", "type": "text" },
+            { "key": "title", "value": "Estudio no autorizado", "type": "text" },
+            { "key": "file", "src": "sample-study.pdf", "type": "file" }
+          ]
+        },
+        "url": "{{baseUrl}}/v1/documents"
+      }
+    },
+    {
+      "name": "09. CU-04 A1: Archivo con extensión no PDF rechazado (400 INVALID_PDF_FORMAT)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Archivo no PDF responde 400 INVALID_PDF_FORMAT', () => {",
+              "  pm.response.to.have.status(400);",
+              "  pm.expect(pm.response.json().code).to.eql('INVALID_PDF_FORMAT');",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Authorization", "value": "Bearer {{auxNorteToken}}" }],
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            { "key": "patientId", "value": "30000000-0000-0000-0000-000000000101", "type": "text" },
+            { "key": "title", "value": "Archivo inválido", "type": "text" },
+            { "key": "file", "src": "mint-rs256-tokens.mjs", "type": "file" }
+          ]
+        },
+        "url": "{{baseUrl}}/v1/documents"
+      }
+    },
+    {
+      "name": "10. CU-04 A3: Auxiliar bloqueada en paciente fuera de ámbito PAT-0102 (403)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Auxiliar recibe 403 FORBIDDEN_STUDY_UPLOAD en PAT-0102', () => {",
+              "  pm.response.to.have.status(403);",
+              "  pm.expect(pm.response.json().code).to.eql('FORBIDDEN_STUDY_UPLOAD');",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Authorization", "value": "Bearer {{auxNorteToken}}" }],
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            { "key": "patientId", "value": "30000000-0000-0000-0000-000000000102", "type": "text" },
+            { "key": "title", "value": "Estudio fuera de ámbito", "type": "text" },
+            { "key": "file", "src": "sample-study.pdf", "type": "file" }
+          ]
+        },
+        "url": "{{baseUrl}}/v1/documents"
+      }
+    },
+    {
+      "name": "11. CU-04: Auxiliar sube PDF en PAT-0104 con permiso excepcional UPLOAD_STUDY_PDF (201)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Estudio PDF registrado con metadatos y SHA-256 en 201', () => {",
+              "  pm.response.to.have.status(201);",
+              "  const body = pm.response.json();",
+              "  pm.expect(body.contentType).to.eql('application/pdf');",
+              "  pm.expect(body.sha256Hex).to.have.lengthOf(64);",
+              "  pm.expect(body.uploadedAtGmt6).to.include('-06:00');",
+              "  pm.collectionVariables.set('createdDocId', body.id);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Authorization", "value": "Bearer {{auxNorteToken}}" }],
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            { "key": "patientId", "value": "30000000-0000-0000-0000-000000000104", "type": "text" },
+            { "key": "recordId", "value": "35000000-0000-0000-0000-000000000104", "type": "text" },
+            { "key": "encounterId", "value": "40000000-0000-0000-0000-000000000104", "type": "text" },
+            { "key": "title", "value": "Biometría Hemática Control", "type": "text" },
+            { "key": "previewNote", "value": "Subido en recepción bajo permiso excepcional", "type": "text" },
+            { "key": "file", "src": "sample-study.pdf", "type": "file" }
+          ]
+        },
+        "url": "{{baseUrl}}/v1/documents"
+      }
+    },
+    {
+      "name": "12. CU-04: Auxiliar lista únicamente sus cargas propias (200)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Auxiliar solo observa metadatos cargados por su cuenta', () => {",
+              "  pm.response.to.have.status(200);",
+              "  const body = pm.response.json();",
+              "  pm.expect(body.total).to.be.above(0);",
+              "  pm.expect(body.items.every(d => d.uploadedByAccountId === '20000000-0000-0000-0000-000000000005')).to.be.true;",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Authorization", "value": "Bearer {{auxNorteToken}}" }],
+        "url": "{{baseUrl}}/v1/documents"
+      }
+    },
+    {
+      "name": "13. CU-04 A4: Auxiliar bloqueada al descargar binario PDF (403 FORBIDDEN_DOCUMENT_READ)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Auxiliar no puede descargar ni abrir binario PDF', () => {",
+              "  pm.response.to.have.status(403);",
+              "  pm.expect(pm.response.json().code).to.eql('FORBIDDEN_DOCUMENT_READ');",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Authorization", "value": "Bearer {{auxNorteToken}}" }],
+        "url": "{{baseUrl}}/v1/documents/{{createdDocId}}/content"
+      }
+    },
+    {
+      "name": "14. CU-04: Dr. Salazar descarga binario PDF real de PAT-0104 (200 application/pdf)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Especialista autorizado recibe PDF binario con cabecera nosniff', () => {",
+              "  pm.response.to.have.status(200);",
+              "  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/pdf');",
+              "  pm.expect(pm.response.headers.get('X-Content-Type-Options')).to.eql('nosniff');",
+              "  pm.expect(pm.response.text()).to.include('%PDF-');",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Authorization", "value": "Bearer {{salazarToken}}" }],
+        "url": "{{baseUrl}}/v1/documents/{{createdDocId}}/content"
+      }
+    },
+    {
+      "name": "15. CU-04: Metadatos incluyen bitácora UPLOADED y DOWNLOADED (200)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Bitácora registra UPLOADED y DOWNLOADED', () => {",
+              "  pm.response.to.have.status(200);",
+              "  const body = pm.response.json();",
+              "  const types = body.auditLog.map(e => e.eventType);",
+              "  pm.expect(types).to.include('UPLOADED');",
+              "  pm.expect(types).to.include('DOWNLOADED');",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Authorization", "value": "Bearer {{salazarToken}}" }],
+        "url": "{{baseUrl}}/v1/documents/{{createdDocId}}"
+      }
+    },
+    {
+      "name": "16. CU-16: AdminClinica bloqueado en KPI plataforma DOCUMENT_CONSUMPTION (403)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('KPI plataforma solo permite SUPER_ADMIN', () => {",
+              "  pm.response.to.have.status(403);",
+              "  pm.expect(pm.response.json().code).to.eql('FORBIDDEN_METRICS_ROLE');",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Authorization", "value": "Bearer {{adminNorteToken}}" }],
+        "url": "{{baseUrl}}/v1/metrics/platform/consumption"
+      }
+    },
+    {
+      "name": "17. CU-16: SuperAdmin consulta DOCUMENT_CONSUMPTION sin PII (200 AVAILABLE)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('KPI DOCUMENT_CONSUMPTION devuelve sobre AVAILABLE multi-PostgreSQL', () => {",
+              "  pm.response.to.have.status(200);",
+              "  const body = pm.response.json();",
+              "  pm.expect(body.kpiKey).to.eql('DOCUMENT_CONSUMPTION');",
+              "  pm.expect(body.status).to.eql('AVAILABLE');",
+              "  pm.expect(body.data.totalDocuments).to.be.above(1);",
+              "  pm.expect(body.data.totalSizeKb).to.be.above(0);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Authorization", "value": "Bearer {{superAdminToken}}" }],
+        "url": "{{baseUrl}}/v1/metrics/platform/consumption"
+      }
+    },
+    {
+      "name": "18. CU-16: Ventana histórica vacía devuelve 0 AVAILABLE (200)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Periodo vacío devuelve AVAILABLE en cero', () => {",
+              "  pm.response.to.have.status(200);",
+              "  const body = pm.response.json();",
+              "  pm.expect(body.status).to.eql('AVAILABLE');",
+              "  pm.expect(body.data.totalDocuments).to.eql(0);",
+              "  pm.expect(body.data.totalSizeKb).to.eql(0);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Authorization", "value": "Bearer {{superAdminToken}}" }],
+        "url": "{{baseUrl}}/v1/metrics/platform/consumption?fromDateGmt6=2025-01-01&toDateGmt6=2025-01-31"
+      }
+    }
+  ]
+}
