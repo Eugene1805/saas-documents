@@ -1,0 +1,85 @@
+services:
+  documents-norte-db:
+    image: postgres:17-alpine
+    container_name: vital-documents-norte-db
+    environment:
+      POSTGRES_DB: ${POSTGRES_NORTE_DB:-vital_documents_norte}
+      POSTGRES_USER: ${POSTGRES_NORTE_USER:-vital_documents_norte}
+      POSTGRES_PASSWORD: ${POSTGRES_NORTE_PASSWORD:?Set POSTGRES_NORTE_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:5445:5432"
+    volumes:
+      - documents_norte_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -p 5432 -U ${POSTGRES_NORTE_USER:-vital_documents_norte} -d ${POSTGRES_NORTE_DB:-vital_documents_norte}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  documents-valle-db:
+    image: postgres:17-alpine
+    container_name: vital-documents-valle-db
+    environment:
+      POSTGRES_DB: ${POSTGRES_VALLE_DB:-vital_documents_valle}
+      POSTGRES_USER: ${POSTGRES_VALLE_USER:-vital_documents_valle}
+      POSTGRES_PASSWORD: ${POSTGRES_VALLE_PASSWORD:?Set POSTGRES_VALLE_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:5446:5432"
+    volumes:
+      - documents_valle_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -p 5432 -U ${POSTGRES_VALLE_USER:-vital_documents_valle} -d ${POSTGRES_VALLE_DB:-vital_documents_valle}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  documents-aurora-db:
+    image: postgres:17-alpine
+    container_name: vital-documents-aurora-db
+    environment:
+      POSTGRES_DB: ${POSTGRES_AURORA_DB:-vital_documents_aurora}
+      POSTGRES_USER: ${POSTGRES_AURORA_USER:-vital_documents_aurora}
+      POSTGRES_PASSWORD: ${POSTGRES_AURORA_PASSWORD:?Set POSTGRES_AURORA_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:5447:5432"
+    volumes:
+      - documents_aurora_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -p 5432 -U ${POSTGRES_AURORA_USER:-vital_documents_aurora} -d ${POSTGRES_AURORA_DB:-vital_documents_aurora}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  documents-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: vital-documents-api
+    depends_on:
+      documents-norte-db:
+        condition: service_healthy
+      documents-valle-db:
+        condition: service_healthy
+      documents-aurora-db:
+        condition: service_healthy
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      TenantDatabases__Connections__10000000-0000-0000-0000-000000000001: Host=documents-norte-db;Port=5432;Database=${POSTGRES_NORTE_DB:-vital_documents_norte};Username=${POSTGRES_NORTE_USER:-vital_documents_norte};Password=${POSTGRES_NORTE_PASSWORD:?Set POSTGRES_NORTE_PASSWORD in .env}
+      TenantDatabases__Connections__10000000-0000-0000-0000-000000000002: Host=documents-valle-db;Port=5432;Database=${POSTGRES_VALLE_DB:-vital_documents_valle};Username=${POSTGRES_VALLE_USER:-vital_documents_valle};Password=${POSTGRES_VALLE_PASSWORD:?Set POSTGRES_VALLE_PASSWORD in .env}
+      TenantDatabases__Connections__10000000-0000-0000-0000-000000000003: Host=documents-aurora-db;Port=5432;Database=${POSTGRES_AURORA_DB:-vital_documents_aurora};Username=${POSTGRES_AURORA_USER:-vital_documents_aurora};Password=${POSTGRES_AURORA_PASSWORD:?Set POSTGRES_AURORA_PASSWORD in .env}
+      Jwt__Issuer: saas-identity
+      Jwt__Audience: vital-saas
+      Jwt__PublicKeyPem: ${JWT_PUBLIC_KEY_PEM:?Set JWT_PUBLIC_KEY_PEM in .env}
+      Jwt__PublicKeyPemPath: ${JWT_PUBLIC_KEY_PEM_PATH:-}
+      Ports__Http: 8080
+      Platform__Mode: ${PLATFORM_MODE:-Local}
+      AccessControl__Mode: ${ACCESS_CONTROL_MODE:-Local}
+      SeedDemoData: ${SEED_DEMO_DATA:-false}
+      OpenApi__Enabled: ${OPENAPI_ENABLED:-true}
+    ports:
+      - "127.0.0.1:8085:8080"
+
+volumes:
+  documents_norte_pgdata:
+  documents_valle_pgdata:
+  documents_aurora_pgdata:
