@@ -184,6 +184,33 @@ namespace Saas.Documents.Infrastructure.Persistence.Migrations
                     b.ToTable("document_blobs", "documents");
                 });
 
+            modelBuilder.Entity("Saas.Documents.Infrastructure.Persistence.TenantMetadataRow", b =>
+                {
+                    b.Property<int>("SingletonId")
+                        .HasColumnType("integer")
+                        .HasColumnName("singleton_id");
+
+                    b.Property<string>("InitialProvisioningRequestId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("initial_provisioning_request_id");
+
+                    b.Property<DateTimeOffset>("InitializedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("initialized_at_utc");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("SingletonId");
+
+                    b.ToTable("tenant_metadata", "documents", t =>
+                        {
+                            t.HasCheckConstraint("ck_documents_tenant_metadata_singleton", "singleton_id = 1");
+                        });
+                });
+
             modelBuilder.Entity("Saas.Documents.Domain.Entities.DocumentAccessAuditEvent", b =>
                 {
                     b.HasOne("Saas.Documents.Domain.Entities.ClinicalStudyDocument", null)

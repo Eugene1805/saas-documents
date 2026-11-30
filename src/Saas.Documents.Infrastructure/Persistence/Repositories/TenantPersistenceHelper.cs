@@ -56,7 +56,7 @@ internal static class TenantPersistenceHelper
     {
         try
         {
-            await migrator.EnsureMigratedAsync(tenantId, cancellationToken);
+            await migrator.VerifyBoundTenantAsync(tenantId, cancellationToken);
             await using var dbContext = factory.CreateDbContext(tenantId);
             return await operation(dbContext);
         }

@@ -39,6 +39,7 @@ public static class DependencyInjection
         services.Configure<AccessControlOptions>(configuration.GetSection(AccessControlOptions.SectionName));
         services.Configure<TenantDatabasesOptions>(configuration.GetSection(TenantDatabasesOptions.SectionName));
 
+        services.AddSingleton<PostgreSqlTlsTrustResolver>();
         services.AddSingleton<ITenantConnectionResolver, TenantConnectionResolver>();
         services.AddSingleton<TenantDataSourcePool>();
         services.AddSingleton<ITenantDocumentsDbContextFactory, NpgsqlTenantDocumentsDbContextFactory>();
