@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Saas.Documents.Application.Ports;
 using Saas.Documents.Domain.Entities;
 using Saas.Documents.Infrastructure.Persistence.Tenancy;
@@ -9,7 +10,8 @@ internal sealed class EfDocumentRepository(
     TenantDocumentsDbContextAccessor dbContextAccessor,
     ITenantConnectionResolver connectionResolver,
     ITenantDocumentsDbContextFactory isolatedFactory,
-    ITenantDatabaseMigratorPort databaseMigrator) : IDocumentRepository
+    ITenantDatabaseMigratorPort databaseMigrator,
+    ILogger<EfDocumentRepository> logger) : IDocumentRepository
 {
     public Task<ClinicalStudyDocument?> GetByIdAsync(
         Guid tenantId,
@@ -145,5 +147,75 @@ internal sealed class EfDocumentRepository(
         }
 
         return (totalCount, totalSizeKb);
+    }
+
+    public async Task<PlatformDocumentConsumptionSnapshot> GetPlatformConsumptionByTenantAsync(
+        DateTimeOffset? fromUtc,
+        DateTimeOffset? toExclusiveUtc,
+        CancellationToken cancellationToken = default)
+    {
+        var tenantIds = connectionResolver
+            .ListConfiguredTenantIds()
+            .OrderBy(id => id)
+            .ToList();
+
+        if (tenantIds.Count == 0)
+        {
+            return new PlatformDocumentConsumptionSnapshot([], []);
+        }
+
+        var covered = new List<TenantDocumentConsumptionCount>(tenantIds.Count);
+        var unavailable = new List<Guid>();
+
+        foreach (var tenantId in tenantIds)
+        {
+            try
+            {
+                var (count, kb) = await TenantPersistenceHelper.ExecuteIsolatedAsync(
+                    isolatedFactory,
+                    databaseMigrator,
+                    tenantId,
+                    async dbContext =>
+                    {
+                        var query = dbContext.Documents
+                            .AsNoTracking()
+                            .Where(d => d.TenantId == tenantId);
+
+                        if (fromUtc is DateTimeOffset start)
+                        {
+                            query = query.Where(d => d.UploadedAtUtc >= start);
+                        }
+
+                        if (toExclusiveUtc is DateTimeOffset end)
+                        {
+                            query = query.Where(d => d.UploadedAtUtc < end);
+                        }
+
+                        var agg = await query
+                            .GroupBy(_ => 1)
+                            .Select(g => new
+                            {
+                                Count = g.LongCount(),
+                                SizeKb = g.Sum(d => (long)d.FileSizeKb),
+                            })
+                            .FirstOrDefaultAsync(cancellationToken);
+
+                        return agg is null ? (0L, 0L) : (agg.Count, agg.SizeKb);
+                    },
+                    cancellationToken);
+
+                covered.Add(new TenantDocumentConsumptionCount(tenantId, count, kb));
+            }
+            catch (TenantDatabaseUnavailableException ex)
+            {
+                logger.LogWarning(
+                    "Tenant database unavailable during platform document consumption aggregation. TenantId={TenantId}, ErrorCode={ErrorCode}",
+                    tenantId,
+                    ex.ErrorCode);
+                unavailable.Add(tenantId);
+            }
+        }
+
+        return new PlatformDocumentConsumptionSnapshot(covered, unavailable);
     }
 }
