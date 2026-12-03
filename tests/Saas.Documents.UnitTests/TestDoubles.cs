@@ -78,6 +78,36 @@ internal sealed class InMemoryDocumentStore : IDocumentRepository, IDocumentBina
         var filtered = q.ToList();
         return Task.FromResult((filtered.Count, filtered.Sum(d => (long)d.FileSizeKb)));
     }
+
+    public List<Guid> ConfiguredTenantIds { get; } = [Guid.Parse("11111111-1111-1111-1111-111111111111")];
+    public List<Guid> UnavailableTenantIds { get; } = [];
+
+    public Task<PlatformDocumentConsumptionSnapshot> GetPlatformConsumptionByTenantAsync(
+        DateTimeOffset? fromUtc,
+        DateTimeOffset? toExclusiveUtc,
+        CancellationToken cancellationToken = default)
+    {
+        var tenantIds = ConfiguredTenantIds.Distinct().OrderBy(id => id).ToList();
+        var covered = new List<TenantDocumentConsumptionCount>();
+        var unavailable = new List<Guid>();
+
+        foreach (var tid in tenantIds)
+        {
+            if (UnavailableTenantIds.Contains(tid))
+            {
+                unavailable.Add(tid);
+                continue;
+            }
+
+            var q = Documents.Where(d => d.TenantId == tid);
+            if (fromUtc is DateTimeOffset s) q = q.Where(d => d.UploadedAtUtc >= s);
+            if (toExclusiveUtc is DateTimeOffset e) q = q.Where(d => d.UploadedAtUtc < e);
+            var filtered = q.ToList();
+            covered.Add(new TenantDocumentConsumptionCount(tid, filtered.LongCount(), filtered.Sum(d => (long)d.FileSizeKb)));
+        }
+
+        return Task.FromResult(new PlatformDocumentConsumptionSnapshot(covered, unavailable));
+    }
 }
 
 internal sealed class StubTenantAccessStatePort : ITenantAccessStatePort

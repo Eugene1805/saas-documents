@@ -84,14 +84,29 @@ public sealed record DownloadedStudyFile(
     string Sha256Hex,
     byte[] Content);
 
-public sealed record DocumentConsumptionDataDto(
-    int TotalDocuments,
+public sealed record TenantDocumentConsumptionDto(
+    Guid TenantId,
+    long TotalDocuments,
     long TotalSizeKb);
+
+public sealed record DocumentConsumptionDataDto(
+    long TotalDocuments,
+    long TotalSizeKb,
+    IReadOnlyList<TenantDocumentConsumptionDto> ByTenant);
+
+public sealed record TenantCoverageDto(
+    string Source,
+    bool IsAuthoritativeGlobal,
+    int ConfiguredTenantCount,
+    int CoveredTenantCount,
+    IReadOnlyList<Guid> CoveredTenantIds,
+    IReadOnlyList<Guid> UnavailableTenantIds);
 
 public sealed record PlatformDocumentConsumptionMetricResponse(
     string KpiKey,
     string Status,
     DocumentConsumptionDataDto? Data,
+    TenantCoverageDto Coverage,
     string EvaluatedAtGmt6,
     string? PeriodStartGmt6,
     string? PeriodEndGmt6,

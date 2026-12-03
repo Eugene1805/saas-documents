@@ -43,17 +43,76 @@ public sealed class GetPlatformDocumentConsumptionMetricUseCase(
             normalizedEnd = Gmt6Clock.FormatDateGmt6(endDate);
         }
 
-        var (totalDocuments, totalSizeKb) = await repository.GetPlatformConsumptionAsync(
+        var snapshot = await repository.GetPlatformConsumptionByTenantAsync(
             fromUtc,
             toExclusiveUtc,
             cancellationToken);
+
+        var evaluatedAtGmt6 = Gmt6Clock.FormatIsoGmt6(clock.UtcNow);
+        var coveredOrdered = snapshot.CoveredTenants
+            .OrderBy(t => t.TenantId)
+            .ToList();
+        var unavailableIds = snapshot.UnavailableTenantIds
+            .Distinct()
+            .OrderBy(id => id)
+            .ToList();
+        var coveredIds = coveredOrdered.Select(t => t.TenantId).ToList();
+        var configuredCount = coveredIds.Count + unavailableIds.Count;
+
+        var coverage = new TenantCoverageDto(
+            "CONFIGURED_TENANT_DATABASES",
+            IsAuthoritativeGlobal: false,
+            ConfiguredTenantCount: configuredCount,
+            CoveredTenantCount: coveredIds.Count,
+            CoveredTenantIds: coveredIds,
+            UnavailableTenantIds: unavailableIds);
+
+        if (configuredCount == 0)
+        {
+            return Result<PlatformDocumentConsumptionMetricResponse>.Success(
+                new PlatformDocumentConsumptionMetricResponse(
+                    "DOCUMENT_CONSUMPTION",
+                    "UNAVAILABLE",
+                    Data: null,
+                    coverage,
+                    evaluatedAtGmt6,
+                    normalizedStart,
+                    normalizedEnd,
+                    "NO_CONFIGURED_TENANT_DATABASES"));
+        }
+
+        if (unavailableIds.Count > 0)
+        {
+            return Result<PlatformDocumentConsumptionMetricResponse>.Success(
+                new PlatformDocumentConsumptionMetricResponse(
+                    "DOCUMENT_CONSUMPTION",
+                    "UNAVAILABLE",
+                    Data: null,
+                    coverage,
+                    evaluatedAtGmt6,
+                    normalizedStart,
+                    normalizedEnd,
+                    "ONE_OR_MORE_TENANT_DATABASES_UNAVAILABLE"));
+        }
+
+        var totalDocuments = 0L;
+        var totalSizeKb = 0L;
+        var byTenant = new List<TenantDocumentConsumptionDto>(coveredOrdered.Count);
+
+        foreach (var item in coveredOrdered)
+        {
+            totalDocuments = checked(totalDocuments + item.TotalDocuments);
+            totalSizeKb = checked(totalSizeKb + item.TotalSizeKb);
+            byTenant.Add(new TenantDocumentConsumptionDto(item.TenantId, item.TotalDocuments, item.TotalSizeKb));
+        }
 
         return Result<PlatformDocumentConsumptionMetricResponse>.Success(
             new PlatformDocumentConsumptionMetricResponse(
                 "DOCUMENT_CONSUMPTION",
                 "AVAILABLE",
-                new DocumentConsumptionDataDto(totalDocuments, totalSizeKb),
-                Gmt6Clock.FormatIsoGmt6(clock.UtcNow),
+                new DocumentConsumptionDataDto(totalDocuments, totalSizeKb, byTenant),
+                coverage,
+                evaluatedAtGmt6,
                 normalizedStart,
                 normalizedEnd,
                 null));

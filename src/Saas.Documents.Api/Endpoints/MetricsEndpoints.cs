@@ -29,6 +29,13 @@ internal static class MetricsEndpoints
             })
             .WithName("GetPlatformDocumentConsumption")
             .WithSummary("KPI global DOCUMENT_CONSUMPTION para SuperAdmin en GMT-6 sin PII (CU-16)")
-            .Produces<PlatformDocumentConsumptionMetricResponse>(StatusCodes.Status200OK);
+            .WithDescription(
+                "Agrega cantidad de documentos (totalDocuments) y volumen registrado (totalSizeKb, suma de FileSizeKb calculado como Math.Max(1, Ceiling(bytes / 1024.0)) en KiB binarios) " +
+                "filtrando por UploadedAtUtc en límites semiabiertos GMT-6, con desglose por tenant (byTenant) y cobertura explícita (coverage). No accede a binarios ni expone metadatos clínicos.")
+            .Produces<PlatformDocumentConsumptionMetricResponse>(StatusCodes.Status200OK)
+            .Produces<Microsoft.AspNetCore.Mvc.ProblemDetails>(StatusCodes.Status400BadRequest)
+            .Produces(StatusCodes.Status401Unauthorized)
+            .Produces<Microsoft.AspNetCore.Mvc.ProblemDetails>(StatusCodes.Status403Forbidden)
+            .Produces<Microsoft.AspNetCore.Mvc.ProblemDetails>(StatusCodes.Status503ServiceUnavailable);
     }
 }

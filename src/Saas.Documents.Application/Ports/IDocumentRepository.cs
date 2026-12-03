@@ -2,6 +2,15 @@ using Saas.Documents.Domain.Entities;
 
 namespace Saas.Documents.Application.Ports;
 
+public sealed record TenantDocumentConsumptionCount(
+    Guid TenantId,
+    long TotalDocuments,
+    long TotalSizeKb);
+
+public sealed record PlatformDocumentConsumptionSnapshot(
+    IReadOnlyList<TenantDocumentConsumptionCount> CoveredTenants,
+    IReadOnlyList<Guid> UnavailableTenantIds);
+
 public interface IDocumentRepository
 {
     Task<ClinicalStudyDocument?> GetByIdAsync(
@@ -27,6 +36,11 @@ public interface IDocumentRepository
         CancellationToken cancellationToken = default);
 
     Task<(int TotalDocuments, long TotalSizeKb)> GetPlatformConsumptionAsync(
+        DateTimeOffset? fromUtc,
+        DateTimeOffset? toExclusiveUtc,
+        CancellationToken cancellationToken = default);
+
+    Task<PlatformDocumentConsumptionSnapshot> GetPlatformConsumptionByTenantAsync(
         DateTimeOffset? fromUtc,
         DateTimeOffset? toExclusiveUtc,
         CancellationToken cancellationToken = default);
