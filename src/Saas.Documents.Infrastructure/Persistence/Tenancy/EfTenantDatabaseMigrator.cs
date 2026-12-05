@@ -31,6 +31,35 @@ internal sealed class EfTenantDatabaseMigrator(
     private readonly ConcurrentDictionary<Guid, string> _verifiedBindings = new();
     private readonly ConcurrentDictionary<Guid, SemaphoreSlim> _tenantLocks = new();
 
+    public async Task<string> PrepareAsync(Guid tenantId, Guid operationId, CancellationToken cancellationToken = default)
+    {
+        await EnsureMigratedAsync(tenantId, cancellationToken);
+
+        await using var context = tenantDbContextFactory.CreateDbContext(tenantId);
+        var knownMigrations = context.Database.GetMigrations().ToArray();
+        var applied = (await context.Database.GetAppliedMigrationsAsync(cancellationToken)).ToArray();
+        EnsureCompatibleMigrationHistory(knownMigrations, applied, tenantId);
+        if (knownMigrations.Length != applied.Length)
+        {
+            throw new InvalidOperationException("Tenant database has pending migrations.");
+        }
+
+        var operation = operationId.ToString("D");
+        var updated = await context.Database.ExecuteSqlInterpolatedAsync(
+            $"""
+            UPDATE documents.tenant_metadata
+            SET initial_provisioning_request_id = {operation}
+            WHERE singleton_id = 1 AND tenant_id = {tenantId}
+              AND (initial_provisioning_request_id IS NULL OR initial_provisioning_request_id = {operation});
+            """, cancellationToken);
+        if (updated != 1)
+        {
+            throw new InvalidOperationException("Tenant preparation binding conflicts with the requested operation.");
+        }
+
+        return applied[^1];
+    }
+
     public async Task EnsureMigratedAsync(Guid tenantId, CancellationToken cancellationToken = default)
     {
         var (connectionString, dataSource) = dataSourcePool.GetConnection(tenantId);

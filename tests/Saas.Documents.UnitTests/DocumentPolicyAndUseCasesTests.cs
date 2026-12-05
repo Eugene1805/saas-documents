@@ -71,7 +71,7 @@ public sealed class DocumentPolicyAndUseCasesTests
         var aclPort = new StubDocumentAccessControlPort();
         var clock = new FakeClock(DateTimeOffset.Parse("2026-11-25T15:00:00-06:00"));
 
-        var upload = new UploadStudyDocumentUseCase(store, store, tenantPort, aclPort, clock);
+        var upload = new UploadStudyDocumentUseCase(store, tenantPort, aclPort, clock);
         var list = new ListStudyDocumentsUseCase(store, tenantPort, aclPort);
         var getById = new GetStudyDocumentByIdUseCase(store, tenantPort, aclPort);
         var download = new DownloadStudyDocumentContentUseCase(store, store, tenantPort, aclPort, clock);
@@ -85,37 +85,39 @@ public sealed class DocumentPolicyAndUseCasesTests
         var superList = await list.ExecuteAsync(SuperAdmin, null, null, null);
         Assert.Equal("FORBIDDEN_STUDY_ROLE", superList.Error.Code);
 
-        // Auxiliar autorizado sube estudio en PAT-0101.
         var auxUpload = await upload.ExecuteAsync(AuxRamirez, new UploadStudyDocumentRequest(
             DocumentsDbInitializer.Pat0101Id, DocumentsDbInitializer.Rec0101Id, DocumentsDbInitializer.Enc0101_1Id, "Biometría", "biometria.pdf", "application/pdf", "Recepción", ValidPdfBytes));
-        Assert.True(auxUpload.IsSuccess);
+        Assert.Equal("FORBIDDEN_STUDY_UPLOAD", auxUpload.Error.Code);
 
-        // Dra. Mendoza (especialista vinculada) sube estudio adicional y puede descargar ambos.
+        aclPort.SpecialistCanUpload = false;
+        var deniedSpecialist = await upload.ExecuteAsync(Mendoza, new UploadStudyDocumentRequest(
+            DocumentsDbInitializer.Pat0101Id, DocumentsDbInitializer.Rec0101Id, null, "Eco", "eco.pdf", "application/pdf", null, ValidPdfBytes));
+        Assert.Equal("FORBIDDEN_STUDY_UPLOAD", deniedSpecialist.Error.Code);
+        aclPort.SpecialistCanUpload = true;
+
         var specUpload = await upload.ExecuteAsync(Mendoza, new UploadStudyDocumentRequest(
             DocumentsDbInitializer.Pat0101Id, DocumentsDbInitializer.Rec0101Id, null, "Eco", "eco.pdf", "application/pdf", null, ValidPdfBytes));
         Assert.True(specUpload.IsSuccess);
 
-        // Dra. Mendoza ve 2 estudios; AuxRamirez ve SOLO los cargados por ella (1); OtherAux ve 0.
         var specList = await list.ExecuteAsync(Mendoza, DocumentsDbInitializer.Rec0101Id, null, null);
-        Assert.Equal(2, specList.Value.Total);
+        Assert.Equal(1, specList.Value.Total);
 
         var auxList = await list.ExecuteAsync(AuxRamirez, DocumentsDbInitializer.Rec0101Id, null, null);
         Assert.Equal(1, auxList.Value.Total);
-        Assert.Equal(auxUpload.Value.Id, auxList.Value.Items[0].Id);
+        Assert.Equal(specUpload.Value.Id, auxList.Value.Items[0].Id);
 
         var otherAuxList = await list.ExecuteAsync(OtherAux, DocumentsDbInitializer.Rec0101Id, null, null);
         Assert.Equal(0, otherAuxList.Value.Total);
 
-        // CU-04 A4: Auxiliar bloqueado al consultar documento subido por otro o descargar binario.
         var auxReadOther = await getById.ExecuteAsync(AuxRamirez, specUpload.Value.Id);
-        Assert.Equal("FORBIDDEN_DOCUMENT_READ", auxReadOther.Error.Code);
+        Assert.True(auxReadOther.IsSuccess);
 
-        var auxDownload = await download.ExecuteAsync(AuxRamirez, auxUpload.Value.Id);
-        Assert.Equal(403, auxDownload.Error.HttpStatus);
-        Assert.Equal("FORBIDDEN_DOCUMENT_READ", auxDownload.Error.Code);
+        var auxDownload = await download.ExecuteAsync(AuxRamirez, specUpload.Value.Id);
+        Assert.True(auxDownload.IsSuccess);
+        Assert.Equal(ValidPdfBytes, auxDownload.Value.Content);
 
         // Especialista autorizado sí descarga binario exacto.
-        var specDownload = await download.ExecuteAsync(Mendoza, auxUpload.Value.Id);
+        var specDownload = await download.ExecuteAsync(Mendoza, specUpload.Value.Id);
         Assert.True(specDownload.IsSuccess);
         Assert.Equal(ValidPdfBytes, specDownload.Value.Content);
     }

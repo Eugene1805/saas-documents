@@ -55,7 +55,7 @@ public static class DocumentPolicy
                 403);
         }
 
-        if (tenant.State != TenantState.ACTIVA)
+        if (tenant.State != TenantState.ACTIVA || !tenant.MayAuthenticate)
         {
             return Result<Guid>.Failure(
                 "TENANT_NOT_ACTIVE",

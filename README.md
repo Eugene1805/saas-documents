@@ -42,10 +42,10 @@ Servicios locales expuestos únicamente en loopback (`127.0.0.1`):
 ## Endpoints principales (`CU-04`, `CU-16`)
 
 - `GET /health`, `GET /health/live`, `GET /health/ready`
-- `GET /v1/documents` (filtros: `recordId`, `patientId`, `encounterId`; `ESPECIALISTA` ve estudios de pacientes en vínculo vigente; `AUXILIAR` ve solo metadatos de sus propias cargas; `ADMIN_CLINICA`/`SUPER_ADMIN` bloqueados `403`)
+- `GET /v1/documents` (filtros: `recordId`, `patientId`, `encounterId`; `ESPECIALISTA` ve estudios de pacientes en vínculo vigente; `AUXILIAR` puede consultar metadatos de los estudios de pacientes vinculados; `ADMIN_CLINICA`/`SUPER_ADMIN` bloqueados `403`)
 - `GET /v1/documents/{documentId}` (metadatos + `auditLog`)
 - `POST /v1/documents` (`multipart/form-data`: `patientId`, `recordId?`, `encounterId?`, `title`, `previewNote?`, `file`; valida `.pdf`, MIME, magic bytes `%PDF-` y `<= 10 MB`)
-- `GET /v1/documents/{documentId}/content` (`application/pdf`, `X-Content-Type-Options: nosniff`, `Cache-Control: private, no-store`; bloqueado para `AUXILIAR` con `403 FORBIDDEN_DOCUMENT_READ`)
+- `GET /v1/documents/{documentId}/content` (`application/pdf`, `X-Content-Type-Options: nosniff`, `Cache-Control: private, no-store`; disponible para especialistas y auxiliares con vínculo vigente)
 - `GET /v1/metrics/platform/consumption` (KPI global `DOCUMENT_CONSUMPTION` en `GMT-6` exclusivo de `SUPER_ADMIN` sin PII)
 
 ## Pruebas locales y CI

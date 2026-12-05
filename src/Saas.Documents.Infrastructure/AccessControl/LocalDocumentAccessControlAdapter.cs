@@ -10,6 +10,7 @@ public sealed class AccessControlOptions
     public const string SectionName = "AccessControl";
 
     public string Mode { get; init; } = "Local";
+    public HashSet<Guid> SpecialistsWithUploadPermission { get; init; } = [];
     public bool SimulateUnavailable { get; init; }
     public List<PatientDocumentScopeEntry> Patients { get; init; } = [];
     public List<AuxiliaryDocumentLinkEntry> AuxiliaryLinks { get; init; } = [];
@@ -23,14 +24,12 @@ public sealed class PatientDocumentScopeEntry
     public Guid RecordId { get; init; }
     public Guid? PrimarySpecialistId { get; init; }
     public List<Guid> TreatingSpecialistIds { get; init; } = [];
-    public List<Guid> ExceptionalUploadAccountIds { get; init; } = [];
 }
 
 public sealed class AuxiliaryDocumentLinkEntry
 {
     public Guid AuxiliaryAccountId { get; init; }
     public Guid TenantId { get; init; }
-    public bool CanUploadStudies { get; init; } = true;
     public List<Guid> LinkedSpecialistIds { get; init; } = [];
 }
 
@@ -75,7 +74,6 @@ internal sealed class LocalDocumentAccessControlAdapter(
             TenantId = DocumentsDbInitializer.NorteTenantId,
             RecordId = DocumentsDbInitializer.Rec0104Id,
             PrimarySpecialistId = DocumentsDbInitializer.SalazarNorteAccountId,
-            ExceptionalUploadAccountIds = [DocumentsDbInitializer.AuxRamirezNorteAccountId],
         },
         new()
         {
@@ -92,7 +90,6 @@ internal sealed class LocalDocumentAccessControlAdapter(
         {
             AuxiliaryAccountId = DocumentsDbInitializer.AuxRamirezNorteAccountId,
             TenantId = DocumentsDbInitializer.NorteTenantId,
-            CanUploadStudies = true,
             LinkedSpecialistIds = [DocumentsDbInitializer.MendozaNorteAccountId],
         },
     ];
@@ -122,6 +119,12 @@ internal sealed class LocalDocumentAccessControlAdapter(
             return Task.FromResult(DocumentAccessResult.Unavailable());
         }
 
+        if (operation == DocumentAccessOperation.UploadStudyPdf &&
+            (actorRole != OrgRole.ESPECIALISTA || !opts.SpecialistsWithUploadPermission.Contains(actorAccountId)))
+        {
+            return Task.FromResult(DocumentAccessResult.Deny("FORBIDDEN_STUDY_UPLOAD", "La carga exige permiso efectivo de un especialista."));
+        }
+
         var patients = opts.Patients.Count > 0 ? opts.Patients : DefaultPatients;
         var patient = patients.FirstOrDefault(p => p.TenantId == tenantId && p.PatientId == patientId);
         if (patient is null || (recordId is Guid rId && rId != Guid.Empty && patient.RecordId != rId))
@@ -143,57 +146,16 @@ internal sealed class LocalDocumentAccessControlAdapter(
             }
         }
 
-        if (actorRole == OrgRole.ESPECIALISTA)
+        var linked = actorRole switch
         {
-            var linked = patient.PrimarySpecialistId == actorAccountId ||
-                         patient.TreatingSpecialistIds.Contains(actorAccountId);
-            return Task.FromResult(linked
-                ? DocumentAccessResult.Allow(patient.RecordId)
-                : DocumentAccessResult.Deny(
-                    "NO_CLINICAL_LINK",
-                    "Solo especialistas con vínculo clínico vigente (responsable principal o tratante) acceden a estudios de este expediente (CU-04 / CU-10)."));
-        }
-
-        if (actorRole == OrgRole.AUXILIAR)
-        {
-            if (operation == DocumentAccessOperation.ReadStudyPdf)
-            {
-                return Task.FromResult(DocumentAccessResult.Deny(
-                    "FORBIDDEN_DOCUMENT_READ",
-                    "El auxiliar no puede abrir ni leer estudios clínicos de pacientes (CU-04 A4)."));
-            }
-
-            var auxEntry = ResolveAuxiliaryEntry(opts, tenantId, actorAccountId);
-            var inOrdinary = auxEntry is not null && IsInOrdinaryScope(patient, auxEntry.LinkedSpecialistIds);
-            var hasExceptionalUpload = patient.ExceptionalUploadAccountIds.Contains(actorAccountId);
-
-            if (operation == DocumentAccessOperation.UploadStudyPdf)
-            {
-                if ((inOrdinary && auxEntry!.CanUploadStudies) || hasExceptionalUpload)
-                {
-                    return Task.FromResult(DocumentAccessResult.Allow(patient.RecordId));
-                }
-
-                return Task.FromResult(DocumentAccessResult.Deny(
-                    "FORBIDDEN_STUDY_UPLOAD",
-                    "El auxiliar requiere permiso de carga de estudios en ámbito ordinario o concesión excepcional UPLOAD_STUDY_PDF (CU-04 A3)."));
-            }
-
-            if (inOrdinary || hasExceptionalUpload)
-            {
-                return Task.FromResult(DocumentAccessResult.Allow(patient.RecordId));
-            }
-
-            return Task.FromResult(DocumentAccessResult.Deny(
-                "OUT_OF_AUXILIARY_SCOPE",
-                "Paciente fuera del ámbito documental autorizado para este auxiliar (CU-10)."));
-        }
-
-        return Task.FromResult(DocumentAccessResult.Deny(
-            "FORBIDDEN_STUDY_ROLE",
-            "Rol sin permiso para operaciones documentales clínicas."));
+            OrgRole.ESPECIALISTA => patient.PrimarySpecialistId == actorAccountId || patient.TreatingSpecialistIds.Contains(actorAccountId),
+            OrgRole.AUXILIAR => IsInOrdinaryScope(patient, ResolveAuxiliaryEntry(opts, tenantId, actorAccountId)?.LinkedSpecialistIds ?? []),
+            _ => false
+        };
+        return Task.FromResult(linked
+            ? DocumentAccessResult.Allow(patient.RecordId)
+            : DocumentAccessResult.Deny("NO_CLINICAL_LINK", "La operación requiere un vínculo clínico vigente."));
     }
-
     public Task<DocumentScopeQueryResult> GetAuthorizedScopeAsync(
         Guid actorAccountId,
         Guid tenantId,
@@ -216,7 +178,7 @@ internal sealed class LocalDocumentAccessControlAdapter(
                 .Where(p => p.PrimarySpecialistId == actorAccountId || p.TreatingSpecialistIds.Contains(actorAccountId))
                 .Select(p => p.PatientId)
                 .ToHashSet();
-            return Task.FromResult(DocumentScopeQueryResult.ForSpecialist(ids));
+            return Task.FromResult(DocumentScopeQueryResult.ForLinkedActor(ids));
         }
 
         if (actorRole == OrgRole.AUXILIAR)
@@ -224,10 +186,10 @@ internal sealed class LocalDocumentAccessControlAdapter(
             var auxEntry = ResolveAuxiliaryEntry(opts, tenantId, actorAccountId);
             var linkedSpecialists = auxEntry?.LinkedSpecialistIds ?? [];
             var ids = patients
-                .Where(p => IsInOrdinaryScope(p, linkedSpecialists) || p.ExceptionalUploadAccountIds.Contains(actorAccountId))
+                .Where(p => IsInOrdinaryScope(p, linkedSpecialists))
                 .Select(p => p.PatientId)
                 .ToHashSet();
-            return Task.FromResult(DocumentScopeQueryResult.ForAuxiliary(ids));
+            return Task.FromResult(DocumentScopeQueryResult.ForLinkedActor(ids));
         }
 
         return Task.FromResult(DocumentScopeQueryResult.Unavailable());

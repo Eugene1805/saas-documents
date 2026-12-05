@@ -25,16 +25,14 @@ public sealed class DownloadStudyDocumentContentUseCase(
             return Result<DownloadedStudyFile>.Failure(tenantCheck.Error);
         }
 
-        if (actor.Role == OrgRole.AUXILIAR)
+        var tenantId = tenantCheck.Value;
+        var scope = await accessControl.GetAuthorizedScopeAsync(actor.AccountId, tenantId, actor.Role, cancellationToken);
+        if (!scope.IsAvailable || scope.IsDenied || scope.IsLimitExceeded)
         {
-            return Result<DownloadedStudyFile>.Failure(
-                "FORBIDDEN_DOCUMENT_READ",
-                "La visualización y descarga binaria de estudios clínicos PDF está reservada a especialistas autorizados (CU-04 A4).",
-                403);
+            return Result<DownloadedStudyFile>.Failure(DocumentUseCaseGuards.MapScopeError(scope));
         }
 
-        var tenantId = tenantCheck.Value;
-        var doc = await repository.GetByIdAsync(tenantId, documentId, cancellationToken);
+        var doc = await repository.GetByIdAsync(tenantId, documentId, cancellationToken, scope.AuthorizedPatientIds);
         if (doc is null)
         {
             return Result<DownloadedStudyFile>.Failure(

@@ -18,8 +18,8 @@ internal sealed class InMemoryDocumentStore : IDocumentRepository, IDocumentBina
     public Task<ClinicalStudyDocument?> GetByIdAsync(
         Guid tenantId,
         Guid documentId,
-        CancellationToken cancellationToken = default) =>
-        Task.FromResult(Documents.FirstOrDefault(d => d.TenantId == tenantId && d.Id == documentId));
+        CancellationToken cancellationToken = default, IReadOnlySet<Guid>? authorizedPatientIds = null) =>
+        Task.FromResult(Documents.FirstOrDefault(d => d.TenantId == tenantId && d.Id == documentId && (authorizedPatientIds is null || authorizedPatientIds.Contains(d.PatientId))));
 
     public Task<IReadOnlyList<ClinicalStudyDocument>> ListAsync(
         Guid tenantId,
@@ -42,24 +42,15 @@ internal sealed class InMemoryDocumentStore : IDocumentRepository, IDocumentBina
         return Task.FromResult<IReadOnlyList<ClinicalStudyDocument>>(list);
     }
 
-    public Task AddAsync(ClinicalStudyDocument document, CancellationToken cancellationToken = default)
+    public Task AddWithPdfAsync(ClinicalStudyDocument document, ReadOnlyMemory<byte> pdfBytes, CancellationToken cancellationToken = default)
     {
         Documents.Add(document);
+        Blobs.Add(document.Id, pdfBytes.ToArray());
         return Task.CompletedTask;
     }
 
     public Task RecordAuditEventAsync(DocumentAccessAuditEvent auditEvent, CancellationToken cancellationToken = default) =>
         Task.CompletedTask;
-
-    public Task SavePdfAsync(
-        Guid tenantId,
-        Guid documentId,
-        ReadOnlyMemory<byte> pdfBytes,
-        CancellationToken cancellationToken = default)
-    {
-        Blobs[documentId] = pdfBytes.ToArray();
-        return Task.CompletedTask;
-    }
 
     public Task<byte[]?> GetPdfBytesAsync(
         Guid tenantId,
@@ -139,8 +130,8 @@ internal sealed class StubTenantAccessStatePort : ITenantAccessStatePort
 internal sealed class StubDocumentAccessControlPort : IDocumentAccessControlPort
 {
     public bool Unavailable { get; set; }
-    public bool AuxiliaryCanUploadOrdinary { get; set; } = true;
-    public HashSet<Guid> ExceptionalUploadPatients { get; } = [DocumentsDbInitializer.Pat0104Id];
+
+    public bool SpecialistCanUpload { get; set; } = true;
 
     public Task<DocumentAccessResult> EvaluateDocumentAccessAsync(
         Guid actorAccountId,
@@ -177,6 +168,11 @@ internal sealed class StubDocumentAccessControlPort : IDocumentAccessControlPort
 
         if (actorRole == OrgRole.ESPECIALISTA)
         {
+            if (operation == DocumentAccessOperation.UploadStudyPdf && !SpecialistCanUpload)
+            {
+                return Task.FromResult(DocumentAccessResult.Deny("FORBIDDEN_STUDY_UPLOAD", "Sin permiso de carga."));
+            }
+
             if (actorAccountId == DocumentsDbInitializer.MendozaNorteAccountId && patientId == DocumentsDbInitializer.Pat0101Id)
             {
                 return Task.FromResult(DocumentAccessResult.Allow(expectedRecord));
@@ -187,21 +183,13 @@ internal sealed class StubDocumentAccessControlPort : IDocumentAccessControlPort
 
         if (actorRole == OrgRole.AUXILIAR)
         {
-            if (operation == DocumentAccessOperation.ReadStudyPdf)
-            {
-                return Task.FromResult(DocumentAccessResult.Deny("FORBIDDEN_DOCUMENT_READ", "Auxiliar no lee PDF."));
-            }
-
-            var inOrdinary = patientId == DocumentsDbInitializer.Pat0101Id && AuxiliaryCanUploadOrdinary;
-            var hasGrant = ExceptionalUploadPatients.Contains(patientId);
             if (operation == DocumentAccessOperation.UploadStudyPdf)
             {
-                return Task.FromResult(inOrdinary || hasGrant
-                    ? DocumentAccessResult.Allow(expectedRecord)
-                    : DocumentAccessResult.Deny("FORBIDDEN_STUDY_UPLOAD", "Sin permiso de carga."));
+                return Task.FromResult(DocumentAccessResult.Deny("FORBIDDEN_STUDY_UPLOAD", "Sin permiso de carga."));
             }
 
-            return Task.FromResult(patientId == DocumentsDbInitializer.Pat0101Id || hasGrant
+            return Task.FromResult(actorAccountId == DocumentsDbInitializer.AuxRamirezNorteAccountId &&
+                                   patientId == DocumentsDbInitializer.Pat0101Id
                 ? DocumentAccessResult.Allow(expectedRecord)
                 : DocumentAccessResult.Deny("OUT_OF_AUXILIARY_SCOPE", "Fuera de ámbito."));
         }
@@ -222,18 +210,15 @@ internal sealed class StubDocumentAccessControlPort : IDocumentAccessControlPort
 
         if (actorRole == OrgRole.ESPECIALISTA)
         {
-            return Task.FromResult(DocumentScopeQueryResult.ForSpecialist(
+            return Task.FromResult(DocumentScopeQueryResult.ForLinkedActor(
                 actorAccountId == DocumentsDbInitializer.MendozaNorteAccountId
                     ? new HashSet<Guid> { DocumentsDbInitializer.Pat0101Id }
                     : new HashSet<Guid>()));
         }
 
-        var auxPatients = new HashSet<Guid> { DocumentsDbInitializer.Pat0101Id };
-        foreach (var g in ExceptionalUploadPatients)
-        {
-            auxPatients.Add(g);
-        }
-
-        return Task.FromResult(DocumentScopeQueryResult.ForAuxiliary(auxPatients));
+        return Task.FromResult(DocumentScopeQueryResult.ForLinkedActor(
+            actorAccountId == DocumentsDbInitializer.AuxRamirezNorteAccountId
+                ? new HashSet<Guid> { DocumentsDbInitializer.Pat0101Id }
+                : new HashSet<Guid>()));
     }
 }

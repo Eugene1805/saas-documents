@@ -105,7 +105,8 @@ public sealed class MultiPostgresFixture : IAsyncLifetime
 
                 ["AccessControl:AuxiliaryLinks:0:AuxiliaryAccountId"] = AuxAId.ToString(),
                 ["AccessControl:AuxiliaryLinks:0:TenantId"] = ClinicAId.ToString(),
-                ["AccessControl:AuxiliaryLinks:0:CanUploadStudies"] = "true",
+                ["AccessControl:SpecialistsWithUploadPermission:0"] = SpecAId.ToString(),
+                ["AccessControl:SpecialistsWithUploadPermission:1"] = SpecBId.ToString(),
                 ["AccessControl:AuxiliaryLinks:0:LinkedSpecialistIds:0"] = SpecAId.ToString(),
             };
 

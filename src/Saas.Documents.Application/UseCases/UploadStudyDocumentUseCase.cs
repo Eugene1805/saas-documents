@@ -8,7 +8,6 @@ namespace Saas.Documents.Application.UseCases;
 
 public sealed class UploadStudyDocumentUseCase(
     IDocumentRepository repository,
-    IDocumentBinaryStoragePort binaryStorage,
     ITenantAccessStatePort tenantAccessState,
     IDocumentAccessControlPort accessControl,
     IClockPort clock)
@@ -25,6 +24,12 @@ public sealed class UploadStudyDocumentUseCase(
         if (!tenantCheck.IsSuccess)
         {
             return Result<StudyDocumentDto>.Failure(tenantCheck.Error);
+        }
+
+        if (actor.Role != OrgRole.ESPECIALISTA)
+        {
+            return Result<StudyDocumentDto>.Failure(
+                "FORBIDDEN_STUDY_UPLOAD", "Solo un especialista con permiso puede cargar estudios.", 403);
         }
 
         var tenantId = tenantCheck.Value;
@@ -71,8 +76,7 @@ public sealed class UploadStudyDocumentUseCase(
             actor,
             clock.UtcNow);
 
-        await repository.AddAsync(document, cancellationToken);
-        await binaryStorage.SavePdfAsync(tenantId, documentId, request.PdfBytes, cancellationToken);
+        await repository.AddWithPdfAsync(document, request.PdfBytes, cancellationToken);
 
         return Result<StudyDocumentDto>.Success(StudyDocumentDto.FromDomain(document, includeAuditLog: true));
     }

@@ -11,6 +11,7 @@ COPY tests/Saas.Documents.IntegrationTests/Saas.Documents.IntegrationTests.cspro
 
 RUN dotnet restore Saas.Documents.slnx
 
+COPY protos/ protos/
 COPY src/ src/
 COPY tests/ tests/
 

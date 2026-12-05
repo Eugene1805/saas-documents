@@ -18,11 +18,11 @@ public sealed class PlatformConsumptionMetricsTests
 
     private sealed class LargeVolumeStubRepository : IDocumentRepository
     {
-        public Task<ClinicalStudyDocument?> GetByIdAsync(Guid tenantId, Guid documentId, CancellationToken cancellationToken = default) =>
+        public Task<ClinicalStudyDocument?> GetByIdAsync(Guid tenantId, Guid documentId, CancellationToken cancellationToken = default, IReadOnlySet<Guid>? authorizedPatientIds = null) =>
             throw new NotSupportedException();
         public Task<IReadOnlyList<ClinicalStudyDocument>> ListAsync(Guid tenantId, IReadOnlySet<Guid> authorizedPatientIds, Guid? uploadedByAccountIdFilter, Guid? recordIdFilter, Guid? patientIdFilter, Guid? encounterIdFilter, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
-        public Task AddAsync(ClinicalStudyDocument document, CancellationToken cancellationToken = default) =>
+        public Task AddWithPdfAsync(ClinicalStudyDocument document, ReadOnlyMemory<byte> pdfBytes, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
         public Task RecordAuditEventAsync(DocumentAccessAuditEvent auditEvent, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();

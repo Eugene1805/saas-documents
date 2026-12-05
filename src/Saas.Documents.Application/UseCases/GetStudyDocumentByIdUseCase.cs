@@ -24,7 +24,13 @@ public sealed class GetStudyDocumentByIdUseCase(
         }
 
         var tenantId = tenantCheck.Value;
-        var doc = await repository.GetByIdAsync(tenantId, documentId, cancellationToken);
+        var scope = await accessControl.GetAuthorizedScopeAsync(actor.AccountId, tenantId, actor.Role, cancellationToken);
+        if (!scope.IsAvailable || scope.IsDenied || scope.IsLimitExceeded)
+        {
+            return Result<StudyDocumentDto>.Failure(DocumentUseCaseGuards.MapScopeError(scope));
+        }
+
+        var doc = await repository.GetByIdAsync(tenantId, documentId, cancellationToken, scope.AuthorizedPatientIds);
         if (doc is null)
         {
             return Result<StudyDocumentDto>.Failure(
@@ -33,34 +39,7 @@ public sealed class GetStudyDocumentByIdUseCase(
                 404);
         }
 
-        if (actor.Role == OrgRole.AUXILIAR)
-        {
-            if (doc.UploadedByAccountId != actor.AccountId)
-            {
-                return Result<StudyDocumentDto>.Failure(
-                    "FORBIDDEN_DOCUMENT_READ",
-                    "Un auxiliar solo puede consultar metadatos de estudios cargados por su propia cuenta (CU-04 A4).",
-                    403);
-            }
-
-            var auxScope = await accessControl.EvaluateDocumentAccessAsync(
-                actor.AccountId,
-                tenantId,
-                actor.Role,
-                doc.PatientId,
-                doc.RecordId,
-                doc.EncounterId,
-                DocumentAccessOperation.ListOwnUploadedStudies,
-                cancellationToken);
-            if (auxScope.Outcome != AccessOutcome.Allowed)
-            {
-                return Result<StudyDocumentDto>.Failure(DocumentUseCaseGuards.MapAccessError(auxScope));
-            }
-
-            return Result<StudyDocumentDto>.Success(StudyDocumentDto.FromDomain(doc, includeAuditLog: true));
-        }
-
-        var specialistAccess = await accessControl.EvaluateDocumentAccessAsync(
+        var access = await accessControl.EvaluateDocumentAccessAsync(
             actor.AccountId,
             tenantId,
             actor.Role,
@@ -69,9 +48,9 @@ public sealed class GetStudyDocumentByIdUseCase(
             doc.EncounterId,
             DocumentAccessOperation.ReadStudyPdf,
             cancellationToken);
-        if (specialistAccess.Outcome != AccessOutcome.Allowed)
+        if (access.Outcome != AccessOutcome.Allowed)
         {
-            return Result<StudyDocumentDto>.Failure(DocumentUseCaseGuards.MapAccessError(specialistAccess));
+            return Result<StudyDocumentDto>.Failure(DocumentUseCaseGuards.MapAccessError(access));
         }
 
         return Result<StudyDocumentDto>.Success(StudyDocumentDto.FromDomain(doc, includeAuditLog: true));

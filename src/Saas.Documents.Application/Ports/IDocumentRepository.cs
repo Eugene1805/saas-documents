@@ -16,7 +16,7 @@ public interface IDocumentRepository
     Task<ClinicalStudyDocument?> GetByIdAsync(
         Guid tenantId,
         Guid documentId,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default, IReadOnlySet<Guid>? authorizedPatientIds = null);
 
     Task<IReadOnlyList<ClinicalStudyDocument>> ListAsync(
         Guid tenantId,
@@ -27,8 +27,9 @@ public interface IDocumentRepository
         Guid? encounterIdFilter,
         CancellationToken cancellationToken = default);
 
-    Task AddAsync(
+    Task AddWithPdfAsync(
         ClinicalStudyDocument document,
+        ReadOnlyMemory<byte> pdfBytes,
         CancellationToken cancellationToken = default);
 
     Task RecordAuditEventAsync(

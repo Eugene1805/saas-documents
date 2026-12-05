@@ -29,12 +29,11 @@ public sealed class MultiTenantIsolationIntegrationTests(MultiPostgresFixture fi
         var samplePdf = DocumentsDbInitializer.BuildSampleStudyPdf();
         var expectedSha = Convert.ToHexStringLower(SHA256.HashData(samplePdf));
 
-        // 1. Auxiliar sube PDF real en Clínica Alfa; AdminClinica bloqueado con 403.
         Assert.Equal(HttpStatusCode.Forbidden, await GetStatusAsync(client, "/v1/documents", adminAToken));
 
         using var docAJson = await UploadPdfAsync(
             client,
-            auxAToken,
+            specAToken,
             MultiPostgresFixture.PatAId,
             MultiPostgresFixture.RecAId,
             "Radiografía Tórax Alfa",
@@ -43,13 +42,12 @@ public sealed class MultiTenantIsolationIntegrationTests(MultiPostgresFixture fi
         var docAId = docAJson.RootElement.GetProperty("id").GetString()!;
         Assert.Equal(expectedSha, docAJson.RootElement.GetProperty("sha256Hex").GetString());
 
-        // 2. Auxiliar ve su propio estudio en lista pero NO puede descargar contenido binario (403 CU-04 A4).
         using (var auxListJson = await SendAndReadJsonAsync(client, HttpMethod.Get, "/v1/documents", auxAToken))
         {
             Assert.Equal(1, auxListJson.RootElement.GetProperty("total").GetInt32());
         }
 
-        Assert.Equal(HttpStatusCode.Forbidden, await GetStatusAsync(client, $"/v1/documents/{docAId}/content", auxAToken));
+        Assert.Equal(HttpStatusCode.OK, await GetStatusAsync(client, $"/v1/documents/{docAId}/content", auxAToken));
 
         // 3. Especialista de Alfa descarga el binario exacto y queda bitácora DOWNLOADED.
         using (var dlReq = new HttpRequestMessage(HttpMethod.Get, $"/v1/documents/{docAId}/content"))
@@ -94,6 +92,44 @@ public sealed class MultiTenantIsolationIntegrationTests(MultiPostgresFixture fi
         Assert.Equal(1L, await CountSqlAsync(fixture.TenantBDbConnectionString, "SELECT COUNT(*) FROM documents.clinical_study_documents;"));
         Assert.Equal(1L, await CountSqlAsync(fixture.TenantBDbConnectionString, "SELECT COUNT(*) FROM documents.document_blobs;"));
         Assert.Equal(0L, await CountSqlAsync(fixture.TenantBDbConnectionString, $"SELECT COUNT(*) FROM documents.clinical_study_documents WHERE tenant_id <> '{MultiPostgresFixture.ClinicBId}';"));
+    }
+
+    [Fact]
+    public async Task FailedBlobInsert_DoesNotLeaveDocumentMetadata()
+    {
+        await using var factory = fixture.CreateFactory();
+        using var client = factory.CreateDefaultClient();
+        var token = SignJwt(MultiPostgresFixture.SpecAId, MultiPostgresFixture.ClinicAId, "ESPECIALISTA", "Dra. Alfa", "dra@alfa.demo");
+        var before = await CountSqlAsync(fixture.TenantADbConnectionString, "SELECT COUNT(*) FROM documents.clinical_study_documents;");
+        await using var connection = new NpgsqlConnection(fixture.TenantADbConnectionString);
+        await connection.OpenAsync();
+        await using var reject = new NpgsqlCommand(
+            "ALTER TABLE documents.document_blobs ADD CONSTRAINT synthetic_blob_failure CHECK (octet_length(content) > 10485760) NOT VALID;",
+            connection);
+        await reject.ExecuteNonQueryAsync();
+
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, "/v1/documents");
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            using var form = new MultipartFormDataContent();
+            form.Add(new StringContent(MultiPostgresFixture.PatAId.ToString("D")), "patientId");
+            form.Add(new StringContent(MultiPostgresFixture.RecAId.ToString("D")), "recordId");
+            form.Add(new StringContent("Prueba sintética"), "title");
+            var pdf = new ByteArrayContent(DocumentsDbInitializer.BuildSampleStudyPdf());
+            pdf.Headers.ContentType = new MediaTypeHeaderValue("application/pdf");
+            form.Add(pdf, "file", "synthetic.pdf");
+            request.Content = form;
+            using var response = await client.SendAsync(request);
+            Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+            Assert.Equal(before, await CountSqlAsync(fixture.TenantADbConnectionString, "SELECT COUNT(*) FROM documents.clinical_study_documents;"));
+        }
+        finally
+        {
+            await using var restore = new NpgsqlCommand(
+                "ALTER TABLE documents.document_blobs DROP CONSTRAINT synthetic_blob_failure;", connection);
+            await restore.ExecuteNonQueryAsync();
+        }
     }
 
     [Fact]

@@ -7,4 +7,4 @@ public enum TenantState
     SUSPENDIDA,
 }
 
-public sealed record TenantAccessSnapshot(Guid TenantId, TenantState State);
+public sealed record TenantAccessSnapshot(Guid TenantId, TenantState State, bool MayAuthenticate = true);
