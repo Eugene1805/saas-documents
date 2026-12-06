@@ -269,7 +269,7 @@
       ],
       "request": {
         "method": "POST",
-        "header": [{ "key": "Authorization", "value": "Bearer {{auxNorteToken}}" }],
+        "header": [{ "key": "Authorization", "value": "Bearer {{mendozaToken}}" }],
         "body": {
           "mode": "formdata",
           "formdata": [
@@ -312,7 +312,7 @@
       }
     },
     {
-      "name": "11. CU-04: Auxiliar sube PDF en PAT-0104 con permiso excepcional UPLOAD_STUDY_PDF (201)",
+      "name": "11. CU-04: Especialista con permiso sube PDF en PAT-0101 (201)",
       "event": [
         {
           "listen": "test",
@@ -333,15 +333,15 @@
       ],
       "request": {
         "method": "POST",
-        "header": [{ "key": "Authorization", "value": "Bearer {{auxNorteToken}}" }],
+        "header": [{ "key": "Authorization", "value": "Bearer {{mendozaToken}}" }],
         "body": {
           "mode": "formdata",
           "formdata": [
-            { "key": "patientId", "value": "30000000-0000-0000-0000-000000000104", "type": "text" },
-            { "key": "recordId", "value": "35000000-0000-0000-0000-000000000104", "type": "text" },
-            { "key": "encounterId", "value": "40000000-0000-0000-0000-000000000104", "type": "text" },
+            { "key": "patientId", "value": "30000000-0000-0000-0000-000000000101", "type": "text" },
+            { "key": "recordId", "value": "35000000-0000-0000-0000-000000000101", "type": "text" },
+            { "key": "encounterId", "value": "40000000-0000-0000-0000-000000000101", "type": "text" },
             { "key": "title", "value": "Biometría Hemática Control", "type": "text" },
-            { "key": "previewNote", "value": "Subido en recepción bajo permiso excepcional", "type": "text" },
+            { "key": "previewNote", "value": "Estudio sintético de control", "type": "text" },
             { "key": "file", "src": "sample-study.pdf", "type": "file" }
           ]
         },
@@ -349,18 +349,18 @@
       }
     },
     {
-      "name": "12. CU-04: Auxiliar lista únicamente sus cargas propias (200)",
+      "name": "12. CU-04: Auxiliar lista estudios de pacientes vinculados (200)",
       "event": [
         {
           "listen": "test",
           "script": {
             "type": "text/javascript",
             "exec": [
-              "pm.test('Auxiliar solo observa metadatos cargados por su cuenta', () => {",
+              "pm.test('Auxiliar observa el PDF cargado por la especialista', () => {",
               "  pm.response.to.have.status(200);",
               "  const body = pm.response.json();",
               "  pm.expect(body.total).to.be.above(0);",
-              "  pm.expect(body.items.every(d => d.uploadedByAccountId === '20000000-0000-0000-0000-000000000005')).to.be.true;",
+              "  pm.expect(body.items.some(d => d.id === pm.collectionVariables.get('createdDocId'))).to.be.true;",
               "});"
             ]
           }
@@ -373,16 +373,16 @@
       }
     },
     {
-      "name": "13. CU-04 A4: Auxiliar bloqueada al descargar binario PDF (403 FORBIDDEN_DOCUMENT_READ)",
+      "name": "13. CU-04 A4: Auxiliar vinculada descarga PDF (200)",
       "event": [
         {
           "listen": "test",
           "script": {
             "type": "text/javascript",
             "exec": [
-              "pm.test('Auxiliar no puede descargar ni abrir binario PDF', () => {",
-              "  pm.response.to.have.status(403);",
-              "  pm.expect(pm.response.json().code).to.eql('FORBIDDEN_DOCUMENT_READ');",
+              "pm.test('Auxiliar vinculada recibe PDF', () => {",
+              "  pm.response.to.have.status(200);",
+              "  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/pdf');",
               "});"
             ]
           }
@@ -395,7 +395,7 @@
       }
     },
     {
-      "name": "14. CU-04: Dr. Salazar descarga binario PDF real de PAT-0104 (200 application/pdf)",
+      "name": "14. CU-04: Dr. Salazar descarga binario PDF real de PAT-0101 (200 application/pdf)",
       "event": [
         {
           "listen": "test",

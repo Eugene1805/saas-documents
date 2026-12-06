@@ -4,7 +4,6 @@ public enum DocumentAccessOperation
 {
     UploadStudyPdf,
     ReadStudyPdf,
-    ListOwnUploadedStudies,
 }
 
 public enum AccessOutcome
@@ -40,15 +39,16 @@ public sealed record DocumentAccessResult(
 
 public sealed record DocumentScopeQueryResult(
     bool IsAvailable,
-    bool OwnUploadedOnly,
-    IReadOnlySet<Guid> AuthorizedPatientIds)
+    IReadOnlySet<Guid> AuthorizedPatientIds,
+    bool IsDenied = false,
+    bool IsLimitExceeded = false)
 {
+    public static DocumentScopeQueryResult Denied() => new(true, new HashSet<Guid>(), IsDenied: true);
+
+    public static DocumentScopeQueryResult LimitExceeded() => new(true, new HashSet<Guid>(), IsLimitExceeded: true);
+
     public static DocumentScopeQueryResult Unavailable() =>
-        new(false, false, new HashSet<Guid>());
+        new(false, new HashSet<Guid>());
 
-    public static DocumentScopeQueryResult ForSpecialist(IReadOnlySet<Guid> patientIds) =>
-        new(true, false, patientIds);
-
-    public static DocumentScopeQueryResult ForAuxiliary(IReadOnlySet<Guid> patientIds) =>
-        new(true, true, patientIds);
+    public static DocumentScopeQueryResult ForLinkedActor(IReadOnlySet<Guid> patientIds) => new(true, patientIds);
 }

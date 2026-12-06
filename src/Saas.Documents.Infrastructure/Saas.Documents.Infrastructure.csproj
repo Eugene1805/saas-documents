@@ -26,4 +26,11 @@
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.*" />
     <PackageReference Include="System.IdentityModel.Tokens.Jwt" Version="8.*" />
   </ItemGroup>
+  <ItemGroup>
+    <Protobuf Include="../../protos/clinical_access/v1/clinical_access.proto" GrpcServices="Client" />
+    <Protobuf Include="../../protos/platform_identity/v1/platform_identity.proto" GrpcServices="Client" />
+    <PackageReference Include="Grpc.Net.Client" Version="2.85.0" />
+    <PackageReference Include="Grpc.Tools" Version="2.85.0" PrivateAssets="All" />
+    <PackageReference Include="Google.Protobuf" Version="3.36.2" />
+  </ItemGroup>
 </Project>

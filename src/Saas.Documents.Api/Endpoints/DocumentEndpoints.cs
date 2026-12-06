@@ -1,3 +1,4 @@
+using Saas.Documents.Domain.ValueObjects;
 using System.Net.Mime;
 using Saas.Documents.Application.UseCases;
 using Saas.Documents.Domain.Common;
@@ -53,6 +54,7 @@ internal static class DocumentEndpoints
             })
             .WithName("GetStudyDocumentById")
             .WithSummary("Consultar metadatos y bitácora de un estudio PDF (CU-04)")
+            .WithDescription("Disponible para especialistas y auxiliares con vínculo clínico vigente.")
             .Produces<StudyDocumentDto>(StatusCodes.Status200OK);
 
         group.MapPost("/", async (
@@ -63,6 +65,13 @@ internal static class DocumentEndpoints
                 if (!httpContext.User.TryGetActorContext(out var actor))
                 {
                     return Results.Unauthorized();
+                }
+
+                if (actor.Role == OrgRole.AUXILIAR)
+                {
+                    return ProblemDetailsMapper.ToProblem(
+                        new DomainError("FORBIDDEN_STUDY_UPLOAD", "La carga exige permiso efectivo de un especialista.", 403),
+                        httpContext);
                 }
 
                 if (!httpContext.Request.HasFormContentType)
@@ -174,6 +183,7 @@ internal static class DocumentEndpoints
             })
             .DisableAntiforgery()
             .WithName("UploadStudyDocument")
+            .WithDescription("Requiere un especialista con vínculo vigente y permiso CanUploadStudies.")
             .WithSummary("Cargar estudio diagnóstico PDF al expediente o atención autorizada (CU-04)")
             .Accepts<IFormFile>("multipart/form-data")
             .Produces<StudyDocumentDto>(StatusCodes.Status201Created);

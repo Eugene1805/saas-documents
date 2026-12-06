@@ -16,13 +16,15 @@ internal sealed class EfDocumentRepository(
     public Task<ClinicalStudyDocument?> GetByIdAsync(
         Guid tenantId,
         Guid documentId,
-        CancellationToken cancellationToken = default) =>
+        CancellationToken cancellationToken = default, IReadOnlySet<Guid>? authorizedPatientIds = null) =>
         TenantPersistenceHelper.ExecuteAsync(
             dbContextAccessor,
             tenantId,
             dbContext => dbContext.Documents
                 .Include(d => d.AuditEvents)
-                .FirstOrDefaultAsync(d => d.TenantId == tenantId && d.Id == documentId, cancellationToken),
+                .Where(d => d.TenantId == tenantId && d.Id == documentId)
+                .Where(d => authorizedPatientIds == null || authorizedPatientIds.Contains(d.PatientId))
+                .FirstOrDefaultAsync(cancellationToken),
             cancellationToken);
 
     public async Task<IReadOnlyList<ClinicalStudyDocument>> ListAsync(
@@ -77,8 +79,9 @@ internal sealed class EfDocumentRepository(
             cancellationToken);
     }
 
-    public Task AddAsync(
+    public Task AddWithPdfAsync(
         ClinicalStudyDocument document,
+        ReadOnlyMemory<byte> pdfBytes,
         CancellationToken cancellationToken = default) =>
         TenantPersistenceHelper.ExecuteAsync(
             dbContextAccessor,
@@ -86,6 +89,9 @@ internal sealed class EfDocumentRepository(
             async dbContext =>
             {
                 await dbContext.Documents.AddAsync(document, cancellationToken);
+                await dbContext.Blobs.AddAsync(
+                    new DocumentBlobRecord(document.Id, document.TenantId, pdfBytes.ToArray()),
+                    cancellationToken);
                 await dbContext.SaveChangesAsync(cancellationToken);
             },
             cancellationToken);

@@ -38,11 +38,15 @@ public sealed class ListStudyDocumentsUseCase(
                 503);
         }
 
-        Guid? uploadedByFilter = scope.OwnUploadedOnly ? actor.AccountId : null;
+        if (scope.IsDenied || scope.IsLimitExceeded)
+        {
+            var error = DocumentUseCaseGuards.MapScopeError(scope);
+            return Result<StudyDocumentListResponse>.Failure(error);
+        }
         var docs = await repository.ListAsync(
             tenantId,
             scope.AuthorizedPatientIds,
-            uploadedByFilter,
+            null,
             recordId,
             patientId,
             encounterId,

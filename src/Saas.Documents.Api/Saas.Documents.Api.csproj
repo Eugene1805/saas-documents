@@ -17,4 +17,8 @@
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.*" PrivateAssets="all" />
     <PackageReference Include="Scalar.AspNetCore" Version="2.*" />
   </ItemGroup>
+  <ItemGroup>
+    <Protobuf Include="../../protos/tenant_preparation/v1/tenant_preparation.proto" GrpcServices="Server" />
+    <PackageReference Include="Grpc.AspNetCore" Version="2.85.0" />
+  </ItemGroup>
 </Project>

@@ -40,6 +40,13 @@ internal static class DocumentUseCaseGuards
         return DocumentPolicy.RequireActiveClinicActor(actor, lookup.Tenant);
     }
 
+    public static DomainError MapScopeError(DocumentScopeQueryResult scope) =>
+        scope.IsDenied
+            ? new("FORBIDDEN_DOCUMENT_ACCESS", "El actor no tiene acceso clínico vigente.", 403)
+            : scope.IsLimitExceeded
+                ? new("CLINICAL_SCOPE_LIMIT_EXCEEDED", "El ámbito documental supera el límite soportado.", 429)
+                : new("ACCESS_CONTROL_UNAVAILABLE", "No es posible determinar el ámbito documental autorizado.", 503);
+
     public static DomainError MapAccessError(DocumentAccessResult access) =>
         access.Outcome switch
         {
